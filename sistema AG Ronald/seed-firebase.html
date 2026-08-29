@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Seed Firebase – Hamburgueria</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #0f0f0f; color: #eee; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
+    h1 { font-size: 1.4rem; margin-bottom: 8px; color: #f0c040; }
+    p  { font-size: .9rem; color: #aaa; margin-bottom: 24px; text-align: center; max-width: 480px; }
+    #btn { padding: 14px 36px; background: #f0c040; color: #000; font-size: 1rem; font-weight: 700; border: none; border-radius: 8px; cursor: pointer; transition: opacity .2s; }
+    #btn:disabled { opacity: .45; cursor: not-allowed; }
+    #log  { margin-top: 24px; width: 100%; max-width: 540px; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 16px; font-size: .8rem; font-family: monospace; max-height: 360px; overflow-y: auto; }
+    #login-box { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 320px; margin-bottom: 20px; }
+    #login-box input { padding: 12px; border-radius: 6px; border: 1px solid #333; background: #1a1a1a; color: #eee; font-size: .9rem; }
+    #login-error { color: #f44336; font-size: .8rem; display: none; }
+    .ok   { color: #4caf50; }
+    .err  { color: #f44336; }
+    .info { color: #90caf9; }
+  </style>
+</head>
+<body>
+
+<h1>🔥 Seed de Produtos – Hamburgueria</h1>
+<p>Faça login com o usuário admin (mesmo usado no <code>admin.html</code>) e clique no botão para enviar todos os produtos, categorias e cupons ao Firestore do Firebase. Execute <strong>apenas uma vez</strong>. Se rodar novamente, usará <code>set</code> com o mesmo ID (não duplica).</p>
+<p style="color:#f0c040">Os produtos abaixo entram sem foto (placeholder). Depois de rodar o seed, edite cada produto no admin e envie uma foto real — o upload já corta e redimensiona para 500x500 automaticamente.</p>
+
+<div id="login-box">
+  <input type="email" id="email-input" placeholder="E-mail do admin">
+  <input type="password" id="senha-input" placeholder="Senha">
+  <button id="login-btn">🔐 Entrar</button>
+  <span id="login-error">E-mail ou senha inválidos.</span>
+</div>
+
+<button id="btn" disabled>🚀 Enviar Produtos ao Firebase</button>
+
+<div id="log"><span class="info">Faça login para habilitar o envio.</span></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="./firebase-config.js"></script>
+
+<script>
+const produtos = [
+  { id: 1, nome: "X-Burger",         categoria: "hamburgueres",   preco: 22.00, imagem: "", descricao: "Pão brioche, carne 150g, queijo prato, alface e tomate" },
+  { id: 2, nome: "X-Bacon",          categoria: "hamburgueres",   preco: 26.00, imagem: "", descricao: "Pão brioche, carne 150g, queijo, bacon crocante e molho da casa" },
+  { id: 3, nome: "X-Salada Duplo",   categoria: "hamburgueres",   preco: 32.00, imagem: "", descricao: "Duas carnes de 120g, queijo cheddar, alface, tomate e cebola roxa" },
+  { id: 4, nome: "Batata Frita",     categoria: "acompanhamentos", preco: 15.00, imagem: "", descricao: "Porção individual, crocante, servida com molho à sua escolha" },
+  { id: 5, nome: "Onion Rings",      categoria: "acompanhamentos", preco: 18.00, imagem: "", descricao: "Anéis de cebola empanados e fritos, porção para compartilhar" },
+  { id: 6, nome: "Refrigerante Lata", categoria: "bebidas",       preco: 7.00,  imagem: "", descricao: "Lata 350ml, gelada" },
+  { id: 7, nome: "Milkshake Chocolate", categoria: "bebidas",     preco: 16.00, imagem: "", descricao: "400ml, cremoso, coberto com calda" },
+  { id: 8, nome: "Combo Casal",      categoria: "combos",         preco: 65.00, imagem: "", descricao: "2 hambúrgueres à escolha, 1 batata grande e 2 refrigerantes" },
+];
+
+const categorias = [
+  { id: "all",             nome: "Todos",          icone: "fa-border-all" },
+  { id: "hamburgueres",    nome: "Hambúrgueres",   icone: "fa-burger" },
+  { id: "acompanhamentos", nome: "Acompanhamentos", icone: "fa-bacon" },
+  { id: "bebidas",         nome: "Bebidas",        icone: "fa-mug-saucer" },
+  { id: "combos",          nome: "Combos",         icone: "fa-bowl-food" },
+];
+
+const cupons = [
+  { codigo: "BEMVINDO10", tipo: "percentual", valor: 10, valorMinimo: 0, validade: null, ativo: true },
+];
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const auth = firebase.auth();
+
+const log = document.getElementById("log");
+const btn = document.getElementById("btn");
+const loginBtn = document.getElementById("login-btn");
+const loginBox = document.getElementById("login-box");
+const loginError = document.getElementById("login-error");
+
+const addLog = (msg, tipo = "ok") => {
+  const span = document.createElement("span");
+  span.className = tipo;
+  span.textContent = msg;
+  log.appendChild(span);
+  log.appendChild(document.createElement("br"));
+  log.scrollTop = log.scrollHeight;
+};
+
+loginBtn.addEventListener("click", () => {
+  const email = document.getElementById("email-input").value.trim();
+  const senha = document.getElementById("senha-input").value;
+  loginError.style.display = "none";
+  auth.signInWithEmailAndPassword(email, senha).catch(() => {
+    loginError.style.display = "block";
+  });
+});
+
+auth.onAuthStateChanged(user => {
+  if (user) {
+    loginBox.style.display = "none";
+    btn.disabled = false;
+    log.innerHTML = "";
+    addLog(`✔ Logado como ${user.email}. Pronto para enviar.`, "ok");
+  } else {
+    loginBox.style.display = "flex";
+    btn.disabled = true;
+  }
+});
+
+btn.addEventListener("click", async () => {
+  btn.disabled = true;
+  log.innerHTML = "";
+  addLog("▶ Iniciando envio...", "info");
+
+  let ok = 0, erros = 0;
+
+  for (const p of produtos) {
+    try {
+      await db.collection("produtos").doc(String(p.id)).set({
+        ...p,
+        ativo: true,
+        destaque: false,
+        criadoEm: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      addLog(`✔ [${p.id}] ${p.nome}`, "ok");
+      ok++;
+    } catch (e) {
+      addLog(`✘ [${p.id}] ${p.nome} — ${e.message}`, "err");
+      erros++;
+    }
+  }
+
+  addLog("", "info");
+  addLog("▶ Enviando categorias...", "info");
+  for (const c of categorias) {
+    try {
+      await db.collection("categorias").doc(c.id).set(c);
+      addLog(`✔ Categoria: ${c.nome}`, "ok");
+    } catch (e) {
+      addLog(`✘ Categoria: ${c.nome} — ${e.message}`, "err");
+      erros++;
+    }
+  }
+
+  addLog("", "info");
+  addLog("▶ Enviando cupons...", "info");
+  for (const c of cupons) {
+    try {
+      await db.collection("cupons").doc(c.codigo).set(c);
+      addLog(`✔ Cupom: ${c.codigo}`, "ok");
+    } catch (e) {
+      addLog(`✘ Cupom: ${c.codigo} — ${e.message}`, "err");
+      erros++;
+    }
+  }
+
+  addLog("", "info");
+  addLog(`━━━ CONCLUÍDO: ${ok} produtos enviados, ${erros} erros ━━━`, erros > 0 ? "err" : "info");
+  btn.disabled = false;
+});
+</script>
+</body>
+</html>
